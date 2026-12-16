@@ -1,0 +1,8 @@
+# Build output (scripts/build.sh, scripts/test.sh)
+build/
+out/
+releases/
+*.class
+# Compile jars are made from Bitwig's own jar: never commit or share them
+*-compile.jar
+.DS_Store
