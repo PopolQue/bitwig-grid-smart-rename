@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import patchbaymods.gridsmartrename.RenameSession.Decision;
+
 final class RenameSessionTest {
 
     static void testSessionOnlyForMixedSelections() {
@@ -37,5 +39,60 @@ final class RenameSessionTest {
         RenameSession s = RenameSession.open(names).orElseThrow();
         names.set(0, "Sub 1");
         check(s.stillMatches(List.of("Osc 1", "Osc 2")), "later changes to the caller's list don't leak in");
+    }
+
+    // --- commit decisions (Bitwig commits the Name field on every keystroke) --------------------
+
+    private static RenameSession lfo() {
+        return RenameSession.open(List.of("LFO1 Rate", "LFO1 AMT")).orElseThrow();
+    }
+
+    static void testEditAppliesAndPinsTheSplit() {
+        Decision d = lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO2 (mixed)");
+        Decision.Apply apply = (Decision.Apply) d;
+        eq(List.of("LFO2 Rate", "LFO2 AMT"), apply.names());
+        eq("LFO2 (mixed)", apply.next().display());
+        check(apply.next().stillMatches(List.of("LFO2 Rate", "LFO2 AMT")), "the next session expects the new names");
+    }
+
+    static void testKeystrokeByKeystrokeEditKeepsTheMiddles() {
+        // "LFO1 (mixed)" -> delete "1" -> "LFO (mixed)" -> type "2" -> "LFO2 (mixed)"; then "Ab" straight against the marker
+        RenameSession s = lfo();
+        List<String> names = List.of("LFO1 Rate", "LFO1 AMT");
+        for (String typed : List.of("LFO (mixed)", "LFO2 (mixed)", "LFO2(mixed)", "L(mixed)", "(mixed)", "A(mixed)", "Ab(mixed)")) {
+            Decision.Apply apply = (Decision.Apply) s.commit(names, typed);
+            names = apply.names();
+            s = apply.next();
+            eq(typed, s.display()); // the field never jumps under the caret
+        }
+        eq(List.of("AbRate", "AbAMT"), names);
+    }
+
+    static void testBrokenMarkerIsIgnored() {
+        eq(new Decision.Skip(null, false), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO1 (mixed"));
+        eq(new Decision.Skip(null, false), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "E"));
+    }
+
+    static void testClearedFieldLeavesSmartMode() {
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), ""));
+    }
+
+    static void testUnchangedTextIsSkippedSilently() {
+        eq(new Decision.Skip(null, false), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO1 (mixed)"));
+    }
+
+    static void testTwoMarkersAreRejectedWithAToast() {
+        Decision.Skip skip = (Decision.Skip) lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO2 (mixed) (mixed)");
+        check(skip.toast() != null && skip.restoreDisplay(), "a rejected edit tells the user and restores the field");
+    }
+
+    static void testChangedSelectionIsRejectedWithAToast() {
+        Decision.Skip skip = (Decision.Skip) lfo().commit(List.of("LFO1 Rate", "LFO9 AMT"), "LFO2 (mixed)");
+        check(skip.toast() != null && skip.toast().contains("Selection changed"), "toast: " + skip.toast());
+        check(skip.restoreDisplay(), "the field is rebuilt from the current selection");
+    }
+
+    static void testNullTextIsStock() {
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), null));
     }
 }

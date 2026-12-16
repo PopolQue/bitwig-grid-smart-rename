@@ -3,16 +3,40 @@
   "mod": {
     "id": "grid-smart-rename",
     "name": "Grid: Smart Rename for Multi-selection",
-    "version": "0.1.0-dev.1",
+    "version": "0.1.0-dev.2",
     "author": "TBD",
     "description": "Keeps the shared part of multi-selected names editable instead of showing (mixed).",
     "area": "Grid",
-    "tags": ["grid", "rename"],
+    "tags": [
+      "grid",
+      "rename"
+    ],
     "documentation": "readme"
   },
-  "built_against": { "bitwig_version": "6.1.4", "platform": "macos", "architecture": "universal" },
-  "resources": {
-    "readme": { "kind": "file", "path": "README.md", "media_type": "text/markdown" }
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "macos",
+    "architecture": "universal"
   },
-  "registrations": []
+  "resources": {
+    "readme": {
+      "kind": "file",
+      "path": "README.md",
+      "media_type": "text/markdown"
+    }
+  },
+  "registrations": [
+    {
+      "id": "settings",
+      "consumer": "preferences-composition-framework",
+      "descriptor": "preferences.properties",
+      "jar": "helper.jar"
+    }
+  ],
+  "requires": [
+    {
+      "id": "notifications-framework",
+      "min_version": "0.3.0-dev.1"
+    }
+  ]
 }

@@ -64,7 +64,8 @@ def main(src_path, hooks_path, out_path):
 
     fields = []
     for fd in kit.get("fields", []):
-        owner = add_target({"kind": "class", "class": fd["owner"]})
+        o = fd["owner"]
+        owner = add_target(o if isinstance(o, dict) else {"kind": "class", "class": o})
         for cls in re.findall(r"L([^;]+);", fd["descriptor"]):
             if not cls.startswith("java/"):
                 add_target({"kind": "class", "class": cls})

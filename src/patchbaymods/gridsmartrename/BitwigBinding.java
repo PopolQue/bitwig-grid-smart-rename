@@ -1,113 +1,158 @@
 package patchbaymods.gridsmartrename;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
-import bitwig.obf.jaU; // base of the multi-selection property proxies: holds the shared title shown in the Name field
-import bitwig.obf.sWu; // the multi-selection proxy for Grid modules (title = the modules' names, or "(mixed)")
-import bitwig.obf.vNj; // base of the property proxies: opens and closes their undo transaction
-import bml.api.Arg;
+import bitwig.obf.sWu; // the multi-selection proxy for Grid modules: its title is the Name field (a name, or "(mixed)")
 import bml.api.At;
 import bml.api.Bml;
 import bml.api.Hook;
 import bml.api.This;
+import bml.notifications.Notifications;
 import com.bitwig.flt.document.core.master.device.Dgc; // a nameable document object; Grid modules extend it
+import com.bitwig.flt.document.core.master.device.rSf; // a Grid module
+
+import patchbaymods.gridsmartrename.RenameSession.Decision;
 
 /**
- * PROBE build (0.1.0-dev.1): logging-only ENTRY hooks on the display and commit sites found in discovery
- * (docs/findings.md). Changes nothing in Bitwig. Every Bitwig name of the mod lives in this class.
+ * Every hook of the mod, and (with {@link SessionField}) every Bitwig name it uses. See docs/findings.md.
+ *
+ * <p>Display: in {@code sWu.ERO}, the write of {@code "(mixed)"} is replaced by the session's
+ * {@code prefix(mixed)suffix}. Commit: {@code sWu.cfM(String)} runs on every keystroke; the ENTRY hook decides
+ * (pure Java, {@link RenameSession#commit}), the replaced {@code "(mixed)".equals} test skips Bitwig's fan-out
+ * when nothing should change, and the replaced per-module setter gives each module its own name. Bitwig's
+ * own transaction around the fan-out keeps one keystroke one undo step.
+ *
+ * <p>Fail open (NFR-1): any failure logs and leaves Bitwig's stock behavior in place.
  */
 public final class BitwigBinding {
     static final Bml.Mod MOD = Bml.mod("grid-smart-rename");
 
+    /** What the running commit was decided to do; set at ENTRY, cleared before return. UI thread only. */
+    private record Plan(sWu owner, Map<Object, String> names, Decision.Skip skip) {}
+
+    private static final ThreadLocal<Plan> PLAN = new ThreadLocal<>();
+
     private BitwigBinding() {}
 
-    /** Display site: recomputes the shared title from the selected modules' names. */
-    @Hook(target = sWu.class, method = "ERO", at = At.ENTRY, id = "probe-display")
-    public static void probeDisplay(@This sWu selection) {
+    // --- display ---------------------------------------------------------------------------------
+
+    /** Replaces {@code this.Hnt("(mixed)")} in {@code sWu.ERO}: the title written when the names differ. */
+    @Hook(target = sWu.class, method = "ERO", at = At.REPLACE_CALL, callOwner = sWu.class, call = "Hnt", occurrence = 1,
+          id = "show-shared-parts")
+    public static void showSharedParts(sWu selection, String stockText) {
+        String text = stockText;
         try {
-            log("display", selection, "names=" + names(selection));
+            text = sharedTitle(selection, stockText);
         } catch (Throwable t) {
-            MOD.log("probe-display failed", t);
+            MOD.log("display failed, showing stock text", t);
+        }
+        selection.Hnt(text); // write the title the Name field shows
+    }
+
+    /** The title for a mixed selection: the pinned session's while a commit runs, else from the current names. */
+    private static String sharedTitle(sWu selection, String stockText) {
+        if (!SmartRenameSettings.enabled()) {
+            SessionField.set(selection, null);
+            return stockText;
+        }
+        RenameSession session = SessionField.get(selection);
+        Plan plan = PLAN.get();
+        if (plan == null || plan.owner() != selection) { // during a fan-out the names are half renamed: keep the pin
+            List<String> names = names(selection);
+            if (session == null || !session.stillMatches(names)) {
+                session = RenameSession.open(names).orElse(null);
+                SessionField.set(selection, session);
+            }
+        }
+        return session != null ? session.display() : stockText;
+    }
+
+    // --- commit ----------------------------------------------------------------------------------
+
+    /** Before Bitwig's commit of one keystroke's text: decide what it should do. */
+    @Hook(target = sWu.class, method = "cfM(Ljava/lang/String;)V", at = At.ENTRY, id = "decide-commit")
+    public static void decideCommit(@This sWu selection, @bml.api.Arg(0) String text) {
+        PLAN.remove();
+        try {
+            if (!SmartRenameSettings.enabled()) return;
+            RenameSession session = SessionField.get(selection);
+            if (session == null) return; // not a smart field: stock
+            List<?> items = selection.bI_(); // the selected modules, in selection order
+            Decision decision = session.commit(names(items), text);
+            if (decision instanceof Decision.Stock) {
+                SessionField.set(selection, null);
+            } else if (decision instanceof Decision.Skip skip) {
+                PLAN.set(new Plan(selection, null, skip));
+            } else if (decision instanceof Decision.Apply apply) {
+                Map<Object, String> planned = new IdentityHashMap<>();
+                for (int i = 0; i < items.size(); i++) planned.put(items.get(i), apply.names().get(i));
+                SessionField.set(selection, apply.next());
+                PLAN.set(new Plan(selection, planned, null));
+            }
+        } catch (Throwable t) {
+            PLAN.remove();
+            MOD.log("commit decision failed, renaming as stock Bitwig does", t);
         }
     }
 
-    /** UI setter of the shared title (called through the module_properties descriptor). */
-    @Hook(target = jaU.class, method = "MRY(Ljava/lang/String;)V", at = At.ENTRY, id = "probe-title-set")
-    public static void probeTitleSet(@This jaU proxy, @Arg(0) String text) {
+    /** Replaces {@code text.equals("(mixed)")} in {@code sWu.cfM(String)}: true skips the whole fan-out. */
+    @Hook(target = sWu.class, method = "cfM(Ljava/lang/String;)V", at = At.REPLACE_CALL,
+          callOwner = String.class, call = "equals", occurrence = 1, id = "skip-fan-out")
+    public static boolean skipFanOut(String text, Object marker) {
+        Plan plan = PLAN.get();
+        if (plan != null && plan.skip() != null) return true; // no transaction, no rename, no undo entry
+        return text.equals(marker);
+    }
+
+    /** Replaces {@code module.iHb(text)} in the fan-out loop: each module gets its own new name. */
+    @Hook(target = sWu.class, method = "cfM(Ljava/lang/String;)V", at = At.REPLACE_CALL,
+          callOwner = rSf.class, call = "iHb", occurrence = 1, id = "rename-each-module")
+    public static void renameEachModule(rSf module, String text) {
+        String name = text;
+        Plan plan = PLAN.get();
+        if (plan != null && plan.names() != null) {
+            String planned = plan.names().get(module);
+            name = planned != null ? planned : module.Ai(); // not in the plan: leave its name alone
+        }
+        module.iHb(name); // set the module's name
+    }
+
+    /** After Bitwig's commit: clear the plan; for a refused edit, rebuild the field and tell the user why. */
+    @Hook(target = sWu.class, method = "cfM(Ljava/lang/String;)V", at = At.BEFORE_RETURN, id = "finish-commit")
+    public static void finishCommit(@This sWu selection) {
+        Plan plan = PLAN.get();
+        PLAN.remove();
+        if (plan == null || plan.skip() == null) return;
         try {
-            log("title-set", proxy, "text=" + quote(text));
+            if (plan.skip().restoreDisplay()) {
+                List<String> names = names(selection);
+                RenameSession session = SessionField.get(selection);
+                if (session == null || !session.stillMatches(names)) {
+                    session = RenameSession.open(names).orElse(null);
+                    SessionField.set(selection, session);
+                }
+                if (session != null) selection.Hnt(session.display()); // write the title the Name field shows
+                else if (!names.isEmpty() && names.stream().allMatch(names.get(0)::equals)) selection.Hnt(names.get(0));
+            }
+            if (plan.skip().toast() != null) Notifications.toast(plan.skip().toast());
         } catch (Throwable t) {
-            MOD.log("probe-title-set failed", t);
+            MOD.log("could not restore the Name field after a refused edit", t);
         }
     }
 
-    /** Commit site: the Grid override that fans the text out to every selected module. */
-    @Hook(target = sWu.class, method = "cfM(Ljava/lang/String;)V", at = At.ENTRY, id = "probe-commit")
-    public static void probeCommit(@This sWu selection, @Arg(0) String text) {
-        try {
-            log("commit", selection, "text=" + quote(text) + " names=" + names(selection));
-        } catch (Throwable t) {
-            MOD.log("probe-commit failed", t);
-        }
-    }
-
-    /** Raw write of the shared title: what the Name field will show. */
-    @Hook(target = jaU.class, method = "Hnt(Ljava/lang/String;)V", at = At.ENTRY, id = "probe-title-write")
-    public static void probeTitleWrite(@This jaU proxy, @Arg(0) String text) {
-        try {
-            log("title-write", proxy, "text=" + quote(text));
-        } catch (Throwable t) {
-            MOD.log("probe-title-write failed", t);
-        }
-    }
-
-    /** Opens the undo transaction of a property change. */
-    @Hook(target = vNj.class, method = "cfM(Ljava/lang/String;Lcom/bitwig/ramona/core/CuM;)V", at = At.ENTRY, id = "probe-undo-begin")
-    public static void probeUndoBegin(@This vNj proxy, @Arg(0) String label) {
-        try {
-            if (proxy instanceof sWu) log("undo-begin", proxy, "label=" + quote(label));
-        } catch (Throwable t) {
-            MOD.log("probe-undo-begin failed", t);
-        }
-    }
-
-    /** Closes the undo transaction of a property change. */
-    @Hook(target = vNj.class, method = "yj", at = At.ENTRY, id = "probe-undo-end")
-    public static void probeUndoEnd(@This vNj proxy) {
-        try {
-            if (proxy instanceof sWu) log("undo-end", proxy, "");
-        } catch (Throwable t) {
-            MOD.log("probe-undo-end failed", t);
-        }
-    }
-
-    /** Per-item name setter (modules, and other nameable objects). */
-    @Hook(target = Dgc.class, method = "iHb(Ljava/lang/String;)V", at = At.ENTRY, id = "probe-item-rename")
-    public static void probeItemRename(@This Dgc item, @Arg(0) String name) {
-        try {
-            log("item-rename", item, "from=" + quote(item.Ai()) + " to=" + quote(name)); // Ai: its current name
-        } catch (Throwable t) {
-            MOD.log("probe-item-rename failed", t);
-        }
-    }
-
-    // --- helpers -------------------------------------------------------------------------------
+    // --- helpers ---------------------------------------------------------------------------------
 
     /** The names of the selected modules, in selection order. */
-    static List<String> names(jaU proxy) {
-        List<?> items = proxy.bI_(); // the selected modules
+    private static List<String> names(sWu selection) {
+        return names(selection.bI_()); // the selected modules
+    }
+
+    private static List<String> names(List<?> items) {
         List<String> names = new ArrayList<>(items.size());
-        for (Object item : items) names.add(item instanceof Dgc d ? d.Ai() : String.valueOf(item)); // Ai: a module's name
+        for (Object item : items) names.add(item instanceof Dgc d ? d.Ai() : null); // Ai: its name; null turns smart mode off
         return names;
-    }
-
-    private static void log(String event, Object self, String details) {
-        MOD.log("probe " + event + " [" + self.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(self))
-                + " thread=" + Thread.currentThread().getName() + "] " + details);
-    }
-
-    private static String quote(String s) {
-        return s == null ? "null" : '"' + s + '"';
     }
 }
