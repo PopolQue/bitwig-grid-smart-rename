@@ -1,7 +1,9 @@
 # Shared paths for the build scripts. Source it: . scripts/env.sh
 # Override any value by exporting it before running a script.
 ROOT=${ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
-MOD_ID=grid-smart-rename
+# The mod folder to build: the repo root, or e.g. dev/devtest (MOD_DIR=dev/devtest scripts/build.sh)
+case "${MOD_DIR:-}" in ""|.) MOD_DIR="$ROOT" ;; /*) ;; *) MOD_DIR="$ROOT/$MOD_DIR" ;; esac
+MOD_ID=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["mod"]["id"])' "$MOD_DIR/mod.json")
 
 JAVA_HOME=${JAVA_HOME_25:-$(/usr/libexec/java_home -v 25 2>/dev/null)}
 JAVA="$JAVA_HOME/bin/java"; JAVAC="$JAVA_HOME/bin/javac"; JAR="$JAVA_HOME/bin/jar"; JAVAP="$JAVA_HOME/bin/javap"

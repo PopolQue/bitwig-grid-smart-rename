@@ -13,3 +13,8 @@ Design: `docs/TDD.md`. Discovery results: `docs/findings.md`.
 - `RenameEngine` has no Bitwig imports and is covered by `test/`.
 - Hooks fail open: catch everything, log one line via `MOD.log`, fall back to stock behavior.
 - Never commit or share Bitwig's jars or the compile jar (`build/` is ignored).
+
+## Testing in Bitwig (no clicking needed)
+- `dev/relaunch.sh`: quits Bitwig 6.1.4, installs everything in `out/` into Patchbay, relaunches, waits for the Grid Bridge (127.0.0.1:8765).
+- `dev/selftest.sh`: in an empty unsaved project, builds a Poly Grid via the bridge, selects modules and runs the dev-only `dev/devtest` mod's scripted keystrokes; prints `DEVTEST PASS/FAIL` lines.
+- Build the devtest mod with `MOD_DIR=dev/devtest scripts/build.sh` (never ship it).

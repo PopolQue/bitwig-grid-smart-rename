@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "grid-smart-rename-devtest",
+    "name": "Grid: Smart Rename Self-test (dev only)",
+    "version": "0.1.0-dev.1",
+    "author": "TBD",
+    "description": "Development only, never shipped: actions that drive Grid Smart Rename through Bitwig's own Name field setter and log PASS/FAIL.",
+    "area": "Grid"
+  },
+  "built_against": { "bitwig_version": "6.1.4", "platform": "macos", "architecture": "universal" },
+  "registrations": [
+    { "id": "actions", "consumer": "action-menu-composition-framework", "descriptor": "actions.properties", "jar": "helper.jar" }
+  ],
+  "requires": [ { "id": "grid-smart-rename", "min_version": "0.1.0-dev.2" } ]
+}

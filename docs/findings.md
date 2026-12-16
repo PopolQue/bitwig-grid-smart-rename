@@ -115,3 +115,31 @@ Confirmed:
 - Undo granularity is per keystroke, as in stock Bitwig. Whether Bitwig merges consecutive `Titel ändern` steps hasn't been checked yet.
 
 Not covered by this run: a multi-selection commit and undo.
+
+## End-to-end self-test (0.1.0-dev.2)
+
+Dec 16, 2026, Bitwig 6.1.4 through Patchbay, driven entirely by the Grid Bridge (`dev/relaunch.sh`, then `dev/selftest.sh`):
+the bridge inserts a Poly Grid and three LFO modules, and the dev-only companion mod `dev/devtest` selects them
+(through Bitwig's selection `Bg1.cfM(Collection)`, captured where `yxm` builds the module proxy). It seeds
+`LFO1 Rate/AMT/Gain` in one transaction, then types through `sWu.MRY(String)`, the setter the Inspector calls.
+
+Result: **10/10 PASS**. Each step's names, field text and number of undo transactions match:
+
+| Typed | Names after | Field | Undo transactions |
+| --- | --- | --- | --- |
+| (seeded) | `LFO1 Rate`, `LFO1 AMT`, `LFO1 Gain` | `LFO1 (mixed)` | – |
+| `LFO (mixed)` | `LFO Rate`, … | `LFO (mixed)` | 1 |
+| `LFO2 (mixed)` | `LFO2 Rate`, … | `LFO2 (mixed)` | 1 |
+| `LFO2 (mixed` | unchanged | `LFO2 (mixed` (as typed) | 0 |
+| `LFO2 (mixed)` | unchanged (no-op) | `LFO2 (mixed)` | 0 |
+| `LFO2 (mixed) (mixed)` | unchanged, toast | restored `LFO2 (mixed)` | 0 |
+| `Sub (mixed) X` | `Sub Rate X`, … | `Sub (mixed) X` | 1 |
+| `Ab(mixed) X` | `AbRate X`, … (split stays pinned) | `Ab(mixed) X` | 1 |
+| `` (cleared) | all empty (stock) | `` | 1 |
+| `Env` | all `Env` (stock) | `Env` | 1 |
+
+Notes:
+- Calling `Dgc.iHb` outside a transaction has no effect: the names stay unchanged. Renames must run inside the proxy's transaction (`vNj.cfM(String, CuM)` … `vNj.yj()`).
+- Bridge limits: `action <id>` splits on spaces, so Bitwig actions whose IDs contain spaces (`Select All`) can't be invoked. `graph-state` reports module types, not user titles, and needs a selected device (gone after undo).
+- After undo through the bridge, one undo removed the whole rename chain, and the next one removed a module insertion. Bitwig probably merges consecutive title-change transactions on one selection, like typing. Not verified precisely: the selection proxy is rebuilt after undo.
+- Not tested yet: the Settings switch, and the toast's appearance (no error was logged).
