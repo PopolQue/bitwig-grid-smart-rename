@@ -14,7 +14,8 @@ Names below are 6.1.4 macOS names. Static findings come from `javap -c -p` on th
 | Mods folder used at launch | `<BML install>/mods/` (`launch-bitwig.sh` prepares `$ROOT/mods`) |
 | Mod data folder | `~/Library/Application Support/BML/mods/<mod-id>/` |
 | Offline check | `<BML install>/loader/prepare-mod.sh <bitwig bin> <mods dir>`. It writes `loader/mod-runtime/`, so `scripts/check.sh` runs it on a throwaway copy of the install |
-| Bitwig log | see "Probe run" |
+| Bitwig log | `~/Library/Logs/Bitwig/BitwigStudio.log` (previous run: `BitwigStudio-previous-run.log`). `MOD.log` lines start with `[grid-smart-rename]` |
+| Launch without the Patchbay window | `BML_MOD_SELECTION_ACTIVE=1 BML_ENABLED_MODS_FILE=<file with one mod id per line> sh <BML>/launch-bitwig.sh "/Applications/Bitwig Studio 5.app"`. Without the selection file the script prepares every mod in `mods/`, including ones turned off in Patchbay (it then fails on `bte-theme-loader`) |
 
 ## Where `(mixed)` comes from
 
@@ -100,4 +101,17 @@ Still to confirm at runtime (probe): the hooks fire on the UI thread in this ord
 
 ## Probe run
 
-_Pending._
+Dec 16, 2026, Bitwig 6.1.4 through BML 0.36.0-dev.17 (agent loaded, 84 replacement classes, `PREPARE_OK runtime_build=macos-6.1.4`). Poly Grid with three modules, renamed one at a time, then all three selected.
+
+Confirmed:
+- Every hook fires on the UI thread (`thread=main`). Module names are also set while a preset loads (`item-rename` on the loading thread, `from="" to=""`), and that path doesn't go through `sWu`.
+- One `sWu` exists per selection: each new selection gets a new instance. `ERO` (display) runs several times per selection change, and again after each commit.
+- Single selection: `ERO` writes the module's own name. Three differing names: `ERO` writes `title-write text="(mixed)"`. This is the display site.
+- Commit order: `title-set` (`jaU.MRY(String)`) → `commit` (`sWu.cfM(String)`) → `title-write` (super) → `undo-begin` (label `Titel ändern`, localized) → `item-rename` per module → `undo-end` → `display` (`ERO`).
+
+**New, and it changes the design: the Name field commits on every keystroke.** Typing `G t` gives three full commits (`"G"`, `"G "`, `"G t"`), each with its own undo transaction. There is no separate "Enter" commit at this level. Consequences:
+- With the TDD's rules applied per keystroke, a keystroke that breaks the marker (deleting `(` from `(mixed)`) gives a 0-marker text, so FR-4 would immediately rename every item to that text and lose the middles (undo can still restore them).
+- Re-analyzing after each keystroke can move the split while the user types: typing a letter straight against a letter middle (`Ab` + `x1`) removes the token boundary. The display then jumps (here to `(mixed)`) under the caret.
+- Undo granularity is per keystroke, as in stock Bitwig. Whether Bitwig merges consecutive `Titel ändern` steps hasn't been checked yet.
+
+Not covered by this run: a multi-selection commit and undo.
