@@ -3,8 +3,8 @@
   "mod": {
     "id": "grid-smart-rename",
     "name": "Grid: Smart Rename for Multi-selection",
-    "version": "0.1.0-dev.2",
-    "author": "TBD",
+    "version": "0.1.0",
+    "author": "David Cutura",
     "description": "Keeps the shared part of multi-selected names editable instead of showing (mixed).",
     "area": "Grid",
     "tags": [

@@ -6,6 +6,7 @@ Design: `docs/TDD.md`. Discovery results: `docs/findings.md`.
 - `scripts/test.sh`: compile and run the engine's plain-Java tests (no Bitwig needed).
 - `scripts/build.sh`: build the installable mod into `out/grid-smart-rename/` (JDK 25, mod kit, Bitwig 6.1.4 jars).
 - `scripts/check.sh`: offline check (BML preparation against Bitwig 6.1.4 in a throwaway copy of the BML install), expects `PREPARE_OK`.
+- `scripts/release.sh`: run tests, build, offline check, and package `releases/<mod-id>-<version>.zip` (with `src/`, `build.json`, `uses.tsv`, `SHA256SUMS.txt`).
 - Paths live in `scripts/env.sh`.
 
 ## Rules
