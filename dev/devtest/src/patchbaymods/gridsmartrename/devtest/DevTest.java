@@ -74,7 +74,7 @@ public final class DevTest {
         MOD.log("DEVTEST report: names=" + names(sel) + " field=" + q(sel.Ucl())); // Ucl: the Name field text
     }
 
-    private static final String[] MIDDLES = { "Rate", "AMT", "Gain", "Mix", "Pan", "Res" };
+    private static final String[] MIDDLES = { "Rate", "Depth", "Phase", "Shape", "Skew", "Sync" };
 
     static void run() {
         sWu sel = latest.get();
@@ -87,11 +87,7 @@ public final class DevTest {
         try {
             // Seed distinct names directly on the modules, then let Bitwig refresh the field through the stock path
             List<String> seed = names(k, "LFO1 ", "");
-            List<?> items = sel.bI_();
-            sel.cfM("Smart Rename self-test", sel.MRY(sel.tp2().eLY())); // open an undo transaction, as sWu's own rename does
-            for (int i = 0; i < k; i++) ((Dgc) items.get(i)).iHb(seed.get(i)); // set a module's name
-            sel.yj(); // close the transaction
-            sel.ERO(); // recompute the Name field from the modules' names
+            seed(sel, seed);
             MOD.log("DEVTEST seeded names=" + names(sel) + " field=" + q(sel.Ucl()));
             int[] r;
             r = step(sel, null, seed, "LFO1 (mixed)", "display after seeding"); pass += r[0]; fail += r[1];
@@ -100,19 +96,80 @@ public final class DevTest {
             r = step(sel, "LFO2 (mixed", names(k, "LFO2 ", ""), "LFO2 (mixed", "broken marker is ignored", 0); pass += r[0]; fail += r[1];
             r = step(sel, "LFO2 (mixed)", names(k, "LFO2 ", ""), "LFO2 (mixed)", "marker restored, unchanged: no-op", 0); pass += r[0]; fail += r[1];
             r = step(sel, "LFO2 (mixed) (mixed)", names(k, "LFO2 ", ""), "LFO2 (mixed)", "two markers rejected, field restored", 0); pass += r[0]; fail += r[1];
-            r = step(sel, "Sub (mixed) X", names(k, "Sub ", " X"), "Sub (mixed) X", "edit prefix and add suffix", 1); pass += r[0]; fail += r[1];
-            r = step(sel, "Ab(mixed) X", names(k, "Ab", " X"), "Ab(mixed) X", "prefix straight against the middle stays pinned", 1); pass += r[0]; fail += r[1];
-            List<String> empty = names(k, "", "");
-            for (int i = 0; i < k; i++) empty.set(i, "");
+            r = step(sel, "Mod (mixed) Out", names(k, "Mod ", " Out"), "Mod (mixed) Out", "edit prefix and add suffix", 1); pass += r[0]; fail += r[1];
+            r = step(sel, "LFO(mixed) Out", names(k, "LFO", " Out"), "LFO(mixed) Out", "prefix straight against the middle stays pinned", 1); pass += r[0]; fail += r[1];
+
+            // Regression 1: deleting all shared prefix & suffix down to "(mixed)" must still rename (not skip!)
+            r = step(sel, "(mixed)", names(k, "", ""), "(mixed)", "delete shared parts down to (mixed)", 1); pass += r[0]; fail += r[1];
+            r = step(sel, "LFO3 (mixed)", names(k, "LFO3 ", ""), "LFO3 (mixed)", "type prefix after (mixed)", 1); pass += r[0]; fail += r[1];
+
+            // Regression 2: plain rename without clearing first (shared and unshared)
+            List<String> lfoAll = repeated(k, "LFO");
+            r = step(sel, "LFO", lfoAll, "LFO", "plain rename directly from shared smart field", 1); pass += r[0]; fail += r[1];
+            List<String> unshared = new ArrayList<>(k);
+            for (int i = 0; i < k; i++) unshared.add(MIDDLES[i % MIDDLES.length] + (i >= MIDDLES.length ? "_" + i : ""));
+            seed(sel, unshared);
+            r = step(sel, null, unshared, "(mixed)", "unshared names show (mixed)", -1); pass += r[0]; fail += r[1];
+            List<String> modLfo = repeated(k, "Mod LFO");
+            r = step(sel, "Mod LFO", modLfo, "Mod LFO", "plain rename directly from unshared (mixed)", 1); pass += r[0]; fail += r[1];
+
+            // Regression 3: transitioning to equal names on the same sWu clears SessionField
+            seed(sel, lfoAll);
+            List<String> lfoMain = repeated(k, "LFO Main");
+            r = step(sel, "LFO Main", lfoMain, "LFO Main", "edit after external equal-name refresh", 1); pass += r[0]; fail += r[1];
+
+            // Regression 4: selection-changed refusal when a module now contains "(mixed)" restores "(mixed)"
+            seed(sel, seed);
+            List<String> withMarker = new ArrayList<>(seed);
+            withMarker.set(0, "LFO (mixed)");
+            setModulesOnly(sel, withMarker);
+            r = step(sel, "LFO2 (mixed)", withMarker, "(mixed)", "external (mixed) change refuses and restores (mixed)", 0); pass += r[0]; fail += r[1];
+
+            // Regression 5: live Settings toggle refreshes field immediately and falls back to stock
+            try {
+                seed(sel, seed);
+                setSmartRenameEnabled(false);
+                r = step(sel, null, seed, "(mixed)", "disabling setting immediately refreshes field to (mixed)", -1); pass += r[0]; fail += r[1];
+                List<String> literal = repeated(k, "LFO2 (mixed)");
+                r = step(sel, "LFO2 (mixed)", literal, "LFO2 (mixed)", "while disabled, edit runs stock", 1); pass += r[0]; fail += r[1];
+                seed(sel, seed);
+                setSmartRenameEnabled(true);
+                r = step(sel, null, seed, "LFO1 (mixed)", "re-enabling setting immediately restores smart field", -1); pass += r[0]; fail += r[1];
+            } finally {
+                setSmartRenameEnabled(true);
+            }
+
+            List<String> empty = repeated(k, "");
             r = step(sel, "", empty, null, "cleared field: stock, every name empty", 1); pass += r[0]; fail += r[1];
-            List<String> env = new ArrayList<>();
-            for (int i = 0; i < k; i++) env.add("Env");
-            r = step(sel, "Env", env, "Env", "plain name after clearing: stock", 1); pass += r[0]; fail += r[1];
+            r = step(sel, "LFO", lfoAll, "LFO", "plain name after clearing: stock", 1); pass += r[0]; fail += r[1];
         } catch (Throwable t) {
             fail++;
             MOD.log("DEVTEST FAIL exception", t);
         }
         MOD.log("DEVTEST DONE pass=" + pass + " fail=" + fail);
+    }
+
+    private static void seed(sWu sel, List<String> targetNames) {
+        setModulesOnly(sel, targetNames);
+        sel.ERO(); // recompute the Name field from the modules' names
+    }
+
+    private static void setModulesOnly(sWu sel, List<String> targetNames) {
+        List<?> items = sel.bI_();
+        sel.cfM("Smart Rename self-test", sel.MRY(sel.tp2().eLY())); // open an undo transaction, as sWu's own rename does
+        for (int i = 0; i < targetNames.size(); i++) ((Dgc) items.get(i)).iHb(targetNames.get(i)); // set a module's name
+        sel.yj(); // close the transaction
+    }
+
+    private static List<String> repeated(int k, String value) {
+        List<String> out = new ArrayList<>(k);
+        for (int i = 0; i < k; i++) out.add(value);
+        return out;
+    }
+
+    private static void setSmartRenameEnabled(boolean on) throws Exception {
+        Class<?> cls = Class.forName("patchbaymods.gridsmartrename.SmartRenameSettings");
+        cls.getMethod("setEnabled", boolean.class).invoke(null, on);
     }
 
     /** Types {@code text} (null: no typing), then checks the module names and, unless null, the field text. */

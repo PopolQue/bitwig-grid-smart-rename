@@ -178,6 +178,20 @@ final class RenameEngineTest {
         eq(a + " (mixed)", shows(a + " 1", a + " 2"));
     }
 
+    static void testCombiningMarksAreNeverSplitFromBaseLetter() {
+        // NFD "Cafe\u0301" vs "Cafe": combining acute accent belongs to 'e', so it must not be detached into a suffix
+        Pattern p = analyze("Cafe\u0301 1", "Cafe 1");
+        eq("(mixed) 1", RenameEngine.display(p));
+        eq(List.of("Cafe\u0301", "Cafe"), p.middles());
+
+        // No mid-word split immediately after an accented letter
+        eq("(mixed)", shows("Cafe\u0301s", "Cafe\u0301t"));
+
+        // CamelCase and letter-to-digit boundaries after an accented letter are preserved
+        eq("Cafe\u0301(mixed)", shows("Cafe\u0301Rate", "Cafe\u0301Gain"));
+        eq("Cafe\u0301(mixed)", shows("Cafe\u03011", "Cafe\u03012"));
+    }
+
     // --- invariants on generated inputs --------------------------------------------------------
 
     private static final String[] TOKENS = { "LFO", "Osc", "osc", "Rate", "AMT", "1", "2", "10", " ", "_", "-", ".", "A", "b", "é", "ß", "(", ")", "x" };

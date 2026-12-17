@@ -70,11 +70,63 @@ final class RenameSessionTest {
 
     static void testBrokenMarkerIsIgnored() {
         eq(new Decision.Skip(null, false), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO1 (mixed"));
-        eq(new Decision.Skip(null, false), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "E"));
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "E"));
+    }
+
+    static void testBrokenMarkerVariantsAreIgnored() {
+        List<String> names = List.of("LFO1 Rate", "LFO1 AMT");
+        RenameSession s = lfo();
+        for (String broken : List.of("LFO1 (mixed", "LFO1 mixed)", "LFO1 (mixaed)", "LFO1 (mized)", "LFO1 (mied)",
+                "LFO1 (mixe", "LFO1 (mix", "LFO1 (mi", "LFO1 (m", "LFO1 (", "LFO1 )", "LFO1 ed)")) {
+            eq(new Decision.Skip(null, false), s.commit(names, broken));
+        }
+        // Once the entire marker is deleted back to just the shared prefix, it is a plain rename
+        eq(new Decision.Stock(), s.commit(names, "LFO1 "));
+    }
+
+    static void testPlainRenameWithoutClearingReturnsStock() {
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "E"));
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "Env"));
+        eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO1 Sub"));
+
+        RenameSession unshared = RenameSession.open(List.of("Attack", "Release")).orElseThrow();
+        List<String> names = List.of("Attack", "Release");
+        eq(new Decision.Stock(), unshared.commit(names, "E"));
+        eq(new Decision.Stock(), unshared.commit(names, "Env"));
+        eq(new Decision.Stock(), unshared.commit(names, "("));
+        eq(new Decision.Skip(null, false), unshared.commit(names, "(mixed"));
     }
 
     static void testClearedFieldLeavesSmartMode() {
         eq(new Decision.Stock(), lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), ""));
+    }
+
+    static void testClearingFieldAfterSelectionChangedIsRejected() {
+        Decision.Skip empty = (Decision.Skip) lfo().commit(List.of("LFO1 Rate", "LFO9 AMT"), "");
+        check(empty.toast() != null && empty.toast().contains("Selection changed"), "toast: " + empty.toast());
+        check(empty.restoreDisplay(), "empty text after selection change must restore display");
+
+        Decision.Skip nul = (Decision.Skip) lfo().commit(List.of("LFO1 Rate", "LFO9 AMT"), null);
+        check(nul.toast() != null && nul.toast().contains("Selection changed"), "toast: " + nul.toast());
+        check(nul.restoreDisplay(), "null text after selection change must restore display");
+    }
+
+    static void testEditCreatingMarkerTurnsSmartModeOff() {
+        RenameSession s = RenameSession.open(List.of("(mix", "foo")).orElseThrow();
+        Decision.Apply apply = (Decision.Apply) s.commit(List.of("(mix", "foo"), "(mixed)ed)");
+        eq(List.of("(mixed)", "fooed)"), apply.names());
+        eq(null, apply.next());
+    }
+
+    static void testApplyNamesAreImmutable() {
+        Decision.Apply apply = (Decision.Apply) lfo().commit(List.of("LFO1 Rate", "LFO1 AMT"), "LFO2 (mixed)");
+        boolean threw = false;
+        try {
+            apply.names().set(0, "Mutated");
+        } catch (UnsupportedOperationException expected) {
+            threw = true;
+        }
+        check(threw, "Decision.Apply.names() must be immutable");
     }
 
     static void testUnchangedTextIsSkippedSilently() {

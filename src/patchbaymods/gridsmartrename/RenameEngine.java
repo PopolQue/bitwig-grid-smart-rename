@@ -62,7 +62,7 @@ public final class RenameEngine {
         while (p > 0 && !boundaryInAll(cps, p, false)) p--;
 
         int room = minLength - p; // prefix and suffix never overlap
-        int s = Math.min(commonSuffixLength(cps, minLength), room);
+        int s = commonSuffixLength(cps, room);
         while (s > 0 && !boundaryInAll(cps, s, true)) s--;
 
         List<String> middles = new ArrayList<>(k);
@@ -125,12 +125,23 @@ public final class RenameEngine {
         return true;
     }
 
-    /** A cut before index i: at either end, between two character classes, or lowercase to uppercase. */
+    /** A cut before index i: never before a combining mark; else at either end, between classes, or lower-to-upper. */
     static boolean isBoundary(int[] name, int i) {
         if (i <= 0 || i >= name.length) return true;
-        int before = name[i - 1], after = name[i];
+        int after = name[i];
+        if (isCombiningMark(after)) return false;
+        int j = i - 1;
+        while (j > 0 && isCombiningMark(name[j])) j--;
+        int before = name[j];
         if (charClass(before) != charClass(after)) return true;
         return Character.isLowerCase(before) && Character.isUpperCase(after);
+    }
+
+    private static boolean isCombiningMark(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK
+                || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
     }
 
     private static final int LETTER = 0, DIGIT = 1, SEPARATOR = 2, OTHER = 3;

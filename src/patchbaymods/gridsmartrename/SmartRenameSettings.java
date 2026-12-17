@@ -19,12 +19,17 @@ public final class SmartRenameSettings implements PreferenceProvider {
         Section mine = preferences.section(mods, "grid_smart_rename", "Smart Rename for Multi-selection");
         preferences.checkbox(ENABLED, "Keep the shared part of multi-selected Grid module names editable")
                 .in(mine)
-                .value(SmartRenameSettings::enabled, on -> settings().putBoolean(ENABLED, on));
+                .value(SmartRenameSettings::enabled, SmartRenameSettings::setEnabled);
     }
 
     /** On by default. Read on the UI thread for every display and commit: a lookup in memory. */
     static boolean enabled() {
         return settings().getBoolean(ENABLED, true);
+    }
+
+    public static void setEnabled(boolean on) {
+        settings().putBoolean(ENABLED, on);
+        BitwigBinding.onEnabledChanged();
     }
 
     private static Settings settings() {
